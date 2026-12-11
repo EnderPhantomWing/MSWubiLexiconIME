@@ -1,1 +1,9 @@
-python wubi_tsv2rime.py input.tsv -o lexicon.dict.yaml --version 2026-11-13 --strict
+python wubi_tsv2rime.py input.tsv \
+			--strict \
+			-o lexicon.dict.yaml \
+			--version 2026-11-13
+
+python wubi_converter.py input.tsv \
+            --strict \
+            --output wubi_custom_lexicon.dat \
+            --json   wubi_custom_lexicon.json
