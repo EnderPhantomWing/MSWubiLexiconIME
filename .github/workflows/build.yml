@@ -6,21 +6,19 @@ on:
     paths:
       - 'input.tsv'
       - 'wubi_converter.py'
+      - 'wubi_tsv2rime.py'
       - 'requirements.txt'
       - '.github/workflows/build.yml'
   pull_request:
     paths:
       - 'input.tsv'
       - 'wubi_converter.py'
+      - 'wubi_tsv2rime.py'
       - 'requirements.txt'
   workflow_dispatch:
     inputs:
       publish_release:
-        description: '发布 Release（tag = 本次 run number）'
-        type: boolean
-        default: false
-      prerelease:
-        description: '将 Release 标记为 prerelease'
+        description: '发布 Release'
         type: boolean
         default: true
 
@@ -57,23 +55,35 @@ jobs:
       - name: Sanity check inputs
         run: |
           test -f wubi_converter.py || { echo "缺少 wubi_converter.py"; exit 1; }
+          test -f wubi_tsv2rime.py || { echo "缺少 wubi_tsv2rime.py"; exit 1; }
           test -f input.tsv        || { echo "缺少 input.tsv"; exit 1; }
           echo "input.tsv 行数: $(wc -l < input.tsv)"
 
       - name: Run converter (--strict)
         run: |
+          VERSION=$(TZ='Asia/Shanghai' date +%Y-%m-%d)
+          echo "BUILD_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "使用版本日期（GMT+8）: $VERSION"
+
           python wubi_converter.py input.tsv \
             --strict \
             --output wubi_custom_lexicon.dat \
             --json   wubi_custom_lexicon.json
 
+          python wubi_tsv2rime.py input.tsv \
+            --strict \
+            -o lexicon.dict.yaml \
+            --version "$VERSION"
+
       - name: Show outputs
         run: |
-          ls -lh wubi_custom_lexicon.dat wubi_custom_lexicon.json
+          ls -lh wubi_custom_lexicon.dat wubi_custom_lexicon.json lexicon.dict.yaml
           echo '--- dat (head) ---'
           head -n 5 wubi_custom_lexicon.dat || true
           echo '--- json (head) ---'
           head -n 5 wubi_custom_lexicon.json || true
+          echo '--- yaml (head) ---'
+          head -n 5 lexicon.dict.yaml || true
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -82,11 +92,12 @@ jobs:
           path: |
             wubi_custom_lexicon.dat
             wubi_custom_lexicon.json
+            lexicon.dict.yaml
           if-no-files-found: error
           retention-days: 30
 
-      # ---------- Release：push 时默认发布 prerelease ----------
-      - name: Publish prerelease (push)
+      # ---------- Release：push 时发布正式 release ----------
+      - name: Publish release (push)
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -94,23 +105,17 @@ jobs:
           TAG="${{ github.run_number }}"
           gh release create "$TAG" \
             --title "Wubi lexicon build #${TAG}" \
-            --notes "Auto-built from commit \`${{ github.sha }}\` on \`${{ github.ref_name }}\`." \
-            --prerelease \
-            wubi_custom_lexicon.dat wubi_custom_lexicon.json
+            --notes "Auto-built from commit \`${{ github.sha }}\` on \`${{ github.ref_name }}\`. Build date: $BUILD_VERSION." \
+            wubi_custom_lexicon.dat wubi_custom_lexicon.json lexicon.dict.yaml
 
-      # ---------- Release：手动触发时按需发布 ----------
+      # ---------- Release：手动触发时按需发布（同样为正式 release） ----------
       - name: Publish release (manual)
         if: github.event_name == 'workflow_dispatch' && inputs.publish_release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ github.run_number }}"
-          PRE_FLAG=""
-          if [ "${{ inputs.prerelease }}" = "true" ]; then
-            PRE_FLAG="--prerelease"
-          fi
           gh release create "$TAG" \
             --title "Wubi lexicon build #${TAG}" \
-            --notes "Manual build from commit \`${{ github.sha }}\`." \
-            $PRE_FLAG \
-            wubi_custom_lexicon.dat wubi_custom_lexicon.json
+            --notes "Manual build from commit \`${{ github.sha }}\`. Build date: $BUILD_VERSION." \
+            wubi_custom_lexicon.dat wubi_custom_lexicon.json lexicon.dict.yaml
